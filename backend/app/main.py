@@ -1,11 +1,10 @@
 import asyncio
 import logging
 
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import config  # noqa: F401  导入即初始化 dashscope 全局配置
-from . import llm, tts
+from . import asr, config, llm, tts  # noqa: F401
 from .schemas import ChatRequest, ChatResponse
 
 logger = logging.getLogger("voice-lab")
@@ -48,3 +47,46 @@ async def chat(req: ChatRequest):
         from fastapi.responses import JSONResponse
         return JSONResponse(status_code=500, content={"error": str(e)})
     return ChatResponse(reply_text=reply, audio_url=audio_url)
+
+
+async def _drain_asr_events(stream, ws: WebSocket) -> None:
+    """把 AsrStream 的事件持续转发给前端，直到 done/error。"""
+    async for ev in stream.events():
+        msg = {"event": ev["type"]}
+        if "text" in ev:
+            msg["text"] = ev["text"]
+        if "message" in ev:
+            msg["message"] = ev["message"]
+        await ws.send_json(msg)
+
+
+@app.websocket("/asr/stream")
+async def asr_stream(ws: WebSocket):
+    await ws.accept()
+    stream = asr.AsrStream()
+    stream.start()
+    drain = asyncio.create_task(_drain_asr_events(stream, ws))
+    try:
+        while True:
+            msg = await ws.receive()
+            if msg.get("bytes") is not None:
+                data = msg["bytes"]
+                # 规格 §6：16k 单声道 int16 PCM 帧必须是偶数字节长度
+                if len(data) == 0 or len(data) % 2 != 0:
+                    await ws.send_json({
+                        "event": "error",
+                        "message": "audio must be 16k mono int16 pcm (even-length bytes)",
+                    })
+                    continue
+                stream.feed(data)
+            elif msg.get("text") is not None:
+                import json
+                if json.loads(msg["text"]).get("action") == "stop":
+                    await stream.stop()
+                    await drain  # 放完剩余事件（含 final/done）再退出
+                    break
+    except WebSocketDisconnect:
+        pass
+    finally:
+        if not drain.done():
+            drain.cancel()
