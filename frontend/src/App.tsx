@@ -17,7 +17,7 @@ export default function App() {
       sentRef.current = voice.finalText
       void chat.send(voice.finalText)
     }
-  }, [voice.status, voice.finalText, chat])
+  }, [voice.status, voice.finalText])
 
   return (
     <div style={{ maxWidth: 720, margin: '0 auto', padding: 24, fontFamily: 'sans-serif' }}>

@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -80,13 +81,17 @@ async def asr_stream(ws: WebSocket):
                     continue
                 stream.feed(data)
             elif msg.get("text") is not None:
-                import json
                 if json.loads(msg["text"]).get("action") == "stop":
                     await stream.stop()
                     await drain  # 放完剩余事件（含 final/done）再退出
                     break
     except WebSocketDisconnect:
         pass
+    except Exception as e:  # noqa: BLE001  规格 §6：异常下发 error 事件再关闭
+        try:
+            await ws.send_json({"event": "error", "message": str(e)})
+        except Exception:
+            pass
     finally:
         if not drain.done():
             drain.cancel()

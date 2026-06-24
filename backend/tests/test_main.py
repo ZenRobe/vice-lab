@@ -109,3 +109,18 @@ def test_asr_stream_ws_rejects_odd_length_bytes():
             ws.receive_json()  # done
     assert err["event"] == "error"
     assert fake.fed == []  # 非法帧未喂入
+
+
+def test_asr_stream_ws_sends_error_when_feed_raises():
+    """规格 §6：feed 抛异常时经 WS 下发 error 事件，而非静默断开。"""
+    class _RaisingFake(_FakeAsrStream):
+        def feed(self, pcm):
+            raise RuntimeError("recognition closed")
+
+    fake = _RaisingFake([{"type": "done"}])
+    with patch.object(main.asr, "AsrStream", return_value=fake):
+        with client.websocket_connect("/asr/stream") as ws:
+            ws.send_bytes(b"\x10\x20")  # 偶数合法帧 → feed 抛异常
+            err = ws.receive_json()
+    assert err["event"] == "error"
+    assert "recognition closed" in err["message"]

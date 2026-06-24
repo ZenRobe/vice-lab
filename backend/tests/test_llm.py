@@ -47,6 +47,8 @@ def test_chat_sends_history_plus_new_message():
     roles = [m["role"] for m in sent]
     assert roles == ["system", "user", "assistant", "user"]
     assert sent[-1]["content"] == "新问"
+    # ts 等内部字段不应泄进发给 LLM 的 messages
+    assert all("ts" not in m for m in sent)
 
 
 def test_chat_uses_qwen_plus_model():

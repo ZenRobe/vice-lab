@@ -18,7 +18,11 @@ def _default_client() -> OpenAI:
 def chat(session_id: str, text: str, system: str = DEFAULT_SYSTEM, client=None) -> str:
     """多轮对话：取历史 → 调 qwen-plus → 追加历史 → 返回回复。"""
     client = client or _default_client()
-    messages = [{"role": "system", "content": system}] + sessions.get_history(session_id)
+    history = [
+        {"role": m["role"], "content": m["content"]}
+        for m in sessions.get_history(session_id)
+    ]
+    messages = [{"role": "system", "content": system}] + history
     messages.append({"role": "user", "content": text})
 
     resp = client.chat.completions.create(model=MODEL, messages=messages)
