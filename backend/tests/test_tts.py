@@ -30,8 +30,11 @@ def test_synthesize_passes_voice_and_text():
     assert kwargs["stream"] is False
 
 
-def test_synthesize_uses_api_key():
+def test_synthesize_uses_api_key(monkeypatch):
+    # 自包含：注入假 key，断言 synthesize 把 config 的 key 透传给 dashscope
+    # （不依赖真实 key，避免任务 7 前 .env 为空时本测试失败）
+    monkeypatch.setattr(tts.config, "DASHSCOPE_API_KEY", "fake-key-xyz")
     with patch("app.tts.dashscope") as mock_ds:
         mock_ds.MultiModalConversation.call.return_value = _fake_response()
         tts.synthesize("hi")
-    assert mock_ds.MultiModalConversation.call.call_args.kwargs["api_key"]
+    assert mock_ds.MultiModalConversation.call.call_args.kwargs["api_key"] == "fake-key-xyz"
